@@ -1,0 +1,22 @@
+# PlatformIO / IoT
+.pio/
+.pioenvs/
+.platformio/
+build/
+.vscode/
+.idea/
+env/
+.env
+*.bin
+*.elf
+*.hex
+*.pio
+*.log
+__pycache__/
+*.pyc
+.DS_Store
+
+# fichiers secrets / credentials
+credentials.json
+secrets.*
+*.pem

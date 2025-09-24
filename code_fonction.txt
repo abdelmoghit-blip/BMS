@@ -1,0 +1,140 @@
+========================================
+Fonctions d'initialisation et de boucle
+========================================
+
+1. ProgB_setup()
+   - Rôle : Fonction d'initialisation appelée une seule fois au démarrage du programme B.
+   - Comment ça gère :
+     - Configure les broches pour la communication RS485 et CAN.
+     - Démarre la communication série pour le Modbus.
+     - Initialise les LEDs et le buzzer.
+     - Tente de démarrer la carte SD et crée le dossier de logs.
+     - Configure le CAN bus.
+     - Initialise les variables d'état (UI, modes, phases de Modbus).
+
+2. ProgB_loop()
+   - Rôle : La boucle principale du programme B, appelée en continu.
+   - Comment ça gère :
+     - Appelle `Buttons_PollAndBeep()` pour détecter les appuis sur les boutons.
+     - Appelle les fonctions de "poll" (`pollCAN`, `pollModbus`, `pollModbusAlarms`) selon la vue active (CAN ou Modbus) pour mettre à jour les données.
+     - Gère la logique de l'interface utilisateur (changement de page, passage en mode édition).
+     - Appelle les fonctions de dessin (`draw...Page()`) pour afficher les informations à l'écran.
+     - Met à jour les LEDs et gère la récupération du CAN bus.
+
+========================================
+Fonctions utilitaires et d'aide
+========================================
+
+1. showMsg(const char* msg, uint16_t ms)
+   - Rôle : Affiche un message temporaire en surimpression sur l'écran.
+   - Comment ça gère :
+     - Copie le message dans une variable globale (`g_lastSendMsg`).
+     - Calcule le temps d'expiration du message (`g_sendMsgUntilMs`). Le message disparaît après ce temps.
+
+2. drawOverlayMsg()
+   - Rôle : Dessine le message temporaire sur l'écran si le temps n'est pas écoulé.
+   - Comment ça gère :
+     - Vérifie si le temps d'affichage est expiré (`millis() >= g_sendMsgUntilMs`).
+     - Si non, dessine un rectangle blanc avec le texte en noir au-dessus du contenu de la page.
+
+3. ledsUpdate()
+   - Rôle : Met à jour l'état des LEDs (verte et rouge) en fonction de l'état de la communication.
+   - Comment ça gère :
+     - Si la vue est CAN, la LED verte s'allume si des messages CAN ont été reçus récemment.
+     - Si la vue est Modbus, la LED verte s'allume si une réponse Modbus a été reçue récemment.
+     - Sinon, la LED rouge s'allume pour signaler une absence de communication.
+
+4. beepOK() et beepERR()
+   - Rôle : Fournir un retour sonore pour les actions réussies ou échouées.
+   - Comment ça gère :
+     - `beepOK()` joue une courte mélodie ascendante.
+     - `beepERR()` joue une courte mélodie descendante.
+
+5. logWriteParam(const char* action, bool success)
+   - Rôle : Enregistre une action de l'utilisateur et l'état de la batterie dans un fichier log sur la carte SD.
+   - Comment ça gère :
+     - Ouvre un fichier log horodaté (ex: `/LOG/jj-mm-aa.txt`).
+     - Écrit l'horodatage, l'action, le succès/échec, et les données de l'état CAN et Modbus de la batterie.
+
+6. u16le(const uint8_t* d, uint8_t i)
+   - Rôle : Utilité pour lire une valeur 16-bit stockée en Little-Endian (le mot de poids faible en premier).
+   - Comment ça gère :
+     - Lit deux octets du tableau `d` à partir de l'index `i`.
+     - Assemble les deux octets en un `uint16_t` en décalant l'octet de poids fort.
+
+7. regsToAscii(const uint16_t* regs, uint8_t nRegs, char* out, size_t outlen)
+   - Rôle : Convertit une série de registres 16-bit en une chaîne de caractères ASCII.
+   - Comment ça gère :
+     - Parcourt le tableau de registres et extrait les deux octets de chaque `uint16_t`.
+     - Ajoute les caractères imprimables à la chaîne de sortie.
+
+8. asciiIsNull(const char* s) et parseModeDigit(const char* s)
+   - Rôle : Fonctions d'analyse de chaînes pour la version du logiciel et le mode de l'afficheur.
+   - Comment ça gère :
+     - `asciiIsNull()` vérifie si une chaîne ne contient que des caractères non imprimables ou des espaces.
+     - `parseModeDigit()` extrait le premier chiffre (0-7) d'une chaîne.
+
+========================================
+Fonctions de communication Modbus
+========================================
+
+1. pollModbus()
+   - Rôle : Interroge le BMS sur Modbus de manière non bloquante.
+   - Comment ça gère :
+     - Est appelée à chaque tour de `loop()`.
+     - Utilise un "séquenceur" (`g_mbPhase`) pour demander une seule valeur à la fois (V, I, SOC, etc.).
+     - Met à jour les variables globales de l'état Modbus (`gMb`).
+
+2. pollModbusAlarms()
+   - Rôle : Lit les registres d'alarme du BMS sur Modbus.
+   - Comment ça gère :
+     - Est appelée à un rythme différent de `pollModbus`.
+     - Lit un bloc de registres et stocke les valeurs dans `g_alarmRegs`.
+
+3. writeSocPercent(uint8_t pct) et writeDisplayMode(uint8_t val)
+   - Rôle : Envoie une commande d'écriture au BMS.
+   - Comment ça gère :
+     - `writeSocPercent()` envoie la nouvelle valeur de SOC.
+     - `writeDisplayMode()` envoie le nouveau mode pour l'afficheur.
+
+4. scanAnyModbusIdBlocking() et scanNextModbusIdBlocking()
+   - Rôle : Recherche un BMS sur le bus Modbus.
+   - Comment ça gère :
+     - `scanAnyModbusIdBlocking()` balaye tous les ID possibles (1 à 9).
+     - `scanNextModbusIdBlocking()` cherche l'ID suivant à partir de l'ID actuel.
+     - Ce sont des fonctions "bloquantes" qui attendent une réponse et mettent à jour l'ID global du BMS.
+
+========================================
+Fonctions de communication CAN
+========================================
+
+1. pollCAN()
+   - Rôle : Lit les messages du CAN bus.
+   - Comment ça gère :
+     - Lit toutes les trames CAN en attente.
+     - Pour chaque trame, appelle `decodeSolisCan_fields()` pour la décoder.
+     - Met à jour le timestamp de la dernière trame reçue.
+
+2. decodeSolisCan_fields(...)
+   - Rôle : Décode les données brutes d'une trame CAN selon son identifiant.
+   - Comment ça gère :
+     - Utilise un `switch` sur l'`identifier` du message CAN.
+     - Pour chaque ID connu, lit les octets de la trame et les convertit en valeurs physiques (volts, ampères, pourcentages) avant de les stocker dans la variable globale `gSolis`.
+
+3. CAN_recoveryTick()
+   - Rôle : Gère la récupération automatique du bus CAN en cas d'erreur.
+   - Comment ça gère :
+     - Écoute les alertes du bus CAN (comme `BUS_OFF`).
+     - Si une erreur est détectée, elle lance le processus de récupération et redémarre le bus si nécessaire.
+
+========================================
+Fonctions d'interface utilisateur (UI)
+========================================
+
+1. drawCanPage(), drawMbPage(), drawAlarmsPage(), etc.
+   - Rôle : Chaque fonction est responsable de dessiner le contenu d'une page spécifique sur l'écran OLED.
+   - Comment ça gère :
+     - Efface la zone d'affichage du contenu.
+     - Utilise les valeurs globales (`gSolis`, `gMb`, `g_alarmRegs`) pour afficher les données, les alarmes et les statuts.
+     - Chaque fonction est appelée par `ProgB_loop()` en fonction de l'état de la variable `g_view`.
+     - Elles affichent le texte, les valeurs numériques, et les libellés de l'interface.
